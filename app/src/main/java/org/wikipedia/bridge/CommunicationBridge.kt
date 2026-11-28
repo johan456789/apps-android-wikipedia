@@ -49,8 +49,8 @@ class CommunicationBridge constructor(private val communicationBridgeListener: C
         private set
 
     // URL of the mobile-html document the WebView was last pointed at, used
-    // to tell whether a WebView HTTP error belongs to the current load or to
-    // a superseded one.
+    // to tell whether a WebView navigation commit belongs to the current load
+    // or to a superseded one.
     var lastHtmlUrl: String? = null
         private set
 
@@ -91,7 +91,7 @@ class CommunicationBridge constructor(private val communicationBridgeListener: C
     val isLoading: Boolean
         get() = !(isMetadataReady && isPcsReady)
 
-    fun resetHtml(pageTitle: PageTitle) {
+    fun resetHtml(pageTitle: PageTitle, loadGeneration: Long) {
         isPcsReady = false
         isMetadataReady = false
         pendingJSMessages.clear()
@@ -102,7 +102,12 @@ class CommunicationBridge constructor(private val communicationBridgeListener: C
             ServiceFactory.getRestBasePath(pageTitle.wikiSite) +
                     RestService.PAGE_HTML_ENDPOINT + UriUtil.encodeURL(pageTitle.prefixedText)
         }
-        communicationBridgeListener.webView.loadUrl(lastHtmlUrl!!)
+        // Tag the request with its load generation so that WebView errors can be
+        // attributed to the request that produced them, even when several requests
+        // for the same URL are issued in quick succession.
+        communicationBridgeListener.webView.loadUrl(
+            lastHtmlUrl!!, mapOf(LOAD_GENERATION_HEADER to loadGeneration.toString())
+        )
     }
 
     fun cleanup() {
@@ -216,5 +221,6 @@ class CommunicationBridge constructor(private val communicationBridgeListener: C
 
     companion object {
         private const val MESSAGE_HANDLE_MESSAGE_FROM_JS = 1
+        const val LOAD_GENERATION_HEADER = "X-Wikipedia-Load-Generation"
     }
 }

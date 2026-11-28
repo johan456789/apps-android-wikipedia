@@ -851,9 +851,11 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
     private fun showPageSkeleton() {
         pageSkeletonHideJob?.cancel()
         pageSkeletonHideJob = null
-        // The overlay only covers the content area, so make sure the toolbar is
-        // showing, even if the previous article was scrolled with it hidden.
+        // The overlay only covers the content area, so make sure the toolbar
+        // and bottom action bar are both in place, even if the previous
+        // article was scrolled with one of them hidden.
         toolbarHideHandler.ensureDisplayed()
+        pageFragment.ensureBottomBarDisplayed()
         pageSkeletonShownAt = SystemClock.elapsedRealtime()
         binding.pageSkeletonOverlay.isVisible = true
         // Completion and error callbacks are not attributed to the load that

@@ -55,8 +55,17 @@ class PageFragmentLoadState(private var model: PageViewModel,
     // that produced them.
     var loadGeneration = 0L
         private set
+    // Generation of the document currently committed in the WebView. Promoted
+    // from pendingGeneration only when the requested navigation actually
+    // commits (onPageStarted), so that events emitted by a superseded
+    // document keep their own generation.
     @Volatile
     var lastContentGeneration = 0L
+        internal set
+    // Generation of the document most recently requested via resetHtml; not
+    // yet committed, so it must not be attributed to events emitted by the
+    // previous document.
+    var pendingGeneration = 0L
         private set
 
     private val htmlServedTimeoutMs = 20_000L
@@ -161,14 +170,14 @@ class PageFragmentLoadState(private var model: PageViewModel,
             model.page = null
             val delayLoadHtml = title.prefixedText.contains(":")
             if (!delayLoadHtml) {
-                bridge.resetHtml(title)
-                lastContentGeneration = generation
+                bridge.resetHtml(title, generation)
+                pendingGeneration = generation
             }
             if (title.namespace() === Namespace.SPECIAL) {
                 // Short-circuit the entire process of fetching the Summary, since Special: pages
                 // are not supported in RestBase.
-                bridge.resetHtml(title)
-                lastContentGeneration = generation
+                bridge.resetHtml(title, generation)
+                pendingGeneration = generation
                 leadImagesHandler.loadLeadImage()
                 fragment.requireActivity().invalidateOptionsMenu()
                 fragment.onPageMetadataLoaded()
@@ -234,8 +243,8 @@ class PageFragmentLoadState(private var model: PageViewModel,
             }
 
             if (delayLoadHtml) {
-                bridge.resetHtml(title)
-                lastContentGeneration = generation
+                bridge.resetHtml(title, generation)
+                pendingGeneration = generation
             }
             fragment.onPageMetadataLoaded(redirectedFrom = redirectedFrom, editCount = editCount)
 
