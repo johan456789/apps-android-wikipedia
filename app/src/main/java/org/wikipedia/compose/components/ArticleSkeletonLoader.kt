@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,9 +27,10 @@ import org.wikipedia.compose.theme.shimmerColors
 import org.wikipedia.theme.Theme
 
 /**
- * Skeleton in the shape of an article's lead section: a title followed by a
- * block of paragraph lines. Used as a placeholder while a deep-linked article
- * is loading over an already-visible previous page.
+ * Skeleton in the shape of an article's lead section: a full-bleed lead image
+ * block followed by the title and a block of paragraph lines. Used as a
+ * placeholder while a deep-linked article is loading over an already-visible
+ * previous page.
  */
 @Composable
 fun ArticleSkeletonLoader(
@@ -40,19 +42,35 @@ fun ArticleSkeletonLoader(
         modifier = modifier
             .fillMaxSize()
             .background(WikipediaTheme.colors.paperColor)
-            .padding(horizontal = 16.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        SkeletonBar(fill = 0.9f, height = 24.dp, cornerRadius = 6.dp, shimmerColors = shimmerColors, transition = transition)
-        SkeletonBar(fill = 0.6f, height = 24.dp, cornerRadius = 6.dp, shimmerColors = shimmerColors, transition = transition)
+        // Lead image placeholder. Most articles have one, rendered edge-to-edge
+        // above the title, so this block matches the layout they will swap into.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(4f / 3f)
+                .shimmerEffect(
+                    shimmerColors = shimmerColors,
+                    heightMultiplier = 0f,
+                    transition = transition
+                )
+        )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SkeletonBar(fill = 0.9f, height = 24.dp, cornerRadius = 6.dp, shimmerColors = shimmerColors, transition = transition)
+            SkeletonBar(fill = 0.6f, height = 24.dp, cornerRadius = 6.dp, shimmerColors = shimmerColors, transition = transition)
 
-        SkeletonBar(fill = 1f, height = 14.dp, shimmerColors = shimmerColors, transition = transition)
-        SkeletonBar(fill = 1f, height = 14.dp, shimmerColors = shimmerColors, transition = transition)
-        SkeletonBar(fill = 0.92f, height = 14.dp, shimmerColors = shimmerColors, transition = transition)
-        SkeletonBar(fill = 1f, height = 14.dp, shimmerColors = shimmerColors, transition = transition)
-        SkeletonBar(fill = 0.68f, height = 14.dp, shimmerColors = shimmerColors, transition = transition)
+            Spacer(modifier = Modifier.height(10.dp))
+
+            SkeletonBar(fill = 1f, height = 14.dp, shimmerColors = shimmerColors, transition = transition)
+            SkeletonBar(fill = 1f, height = 14.dp, shimmerColors = shimmerColors, transition = transition)
+            SkeletonBar(fill = 0.92f, height = 14.dp, shimmerColors = shimmerColors, transition = transition)
+            SkeletonBar(fill = 1f, height = 14.dp, shimmerColors = shimmerColors, transition = transition)
+            SkeletonBar(fill = 0.68f, height = 14.dp, shimmerColors = shimmerColors, transition = transition)
+        }
     }
 }
 
