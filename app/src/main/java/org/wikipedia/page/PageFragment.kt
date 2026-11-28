@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.ActionMode
@@ -128,7 +129,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
 
     interface Callback {
         fun onPageDismissBottomSheet()
-        fun onPageLoadComplete()
+        fun onPageLoadComplete(loadGeneration: Long)
         fun onPageLoadPage(title: PageTitle, entry: HistoryEntry)
         fun onPageInitWebView(v: ObservableWebView)
         fun onPageShowLinkPreview(entry: HistoryEntry)
@@ -137,7 +138,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
         fun onPageStartSupportActionMode(callback: ActionMode.Callback)
         fun onPageHideSoftKeyboard()
         fun onPageWatchlistExpirySelect(expiry: WatchlistExpiry)
-        fun onPageLoadError(title: PageTitle)
+        fun onPageLoadError(title: PageTitle, loadGeneration: Long)
         fun onPageLoadErrorBackPressed()
         fun onPageSetToolbarElevationEnabled(enabled: Boolean)
         fun onPageCloseActionMode()
@@ -206,6 +207,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
     val title get() = model.title
     val page get() = model.page
     val isLoading get() = bridge.isLoading
+    val currentLoadGeneration: Long get() = pageFragmentLoadState.loadGeneration
     val leadImageEditLang get() = leadImagesHandler.callToActionEditLang
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
@@ -267,6 +269,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
         leadImagesHandler = LeadImagesHandler(this, webView, binding.pageHeaderView, callback())
         shareHandler = ShareHandler(this, bridge)
         pageFragmentLoadState = PageFragmentLoadState(model, this, webView, bridge, leadImagesHandler, currentTab)
+        bridge.eventGenerationSupplier = { pageFragmentLoadState.lastContentGeneration }
 
         if (callback() != null) {
             LongPressHandler(webView, HistoryEntry.SOURCE_INTERNAL_LINK, PageContainerLongPressHandler(this))
@@ -414,6 +417,18 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
 
             override val linkHandler get() = this@PageFragment.linkHandler
 
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                // Promote the pending generation only once the requested document
+                // actually commits: events emitted by the previous document before
+                // this point — including those queued to the main thread — must
+                // keep their own generation, or they would be misattributed to
+                // this load.
+                if (url == bridge.lastHtmlUrl) {
+                    pageFragmentLoadState.lastContentGeneration = pageFragmentLoadState.pendingGeneration
+                }
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 bridge.evaluateImmediate("(function() { return (typeof pcs !== 'undefined'); })();") { pcsExists ->
                     if (!isAdded) {
@@ -450,18 +465,24 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
                                 }
                             }
                         }
-                        callback()?.onPageLoadComplete()
+                        callback()?.onPageLoadComplete(pageFragmentLoadState.lastContentGeneration)
                     }
                 }
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
-                if (!request.url.toString().contains(RestService.PAGE_HTML_ENDPOINT)) {
-                    // If the request is anything except the main mobile-html content request, then
-                    // don't worry about any errors and let the WebView deal with it.
+                // Surface only failures of the main mobile-html request: subresources
+                // and mobile-web pages are left to the WebView. Attribution goes to the generation tag sent with the
+                // request when present (each resetHtml tags its request), so failures
+                // from superseded same-URL requests keep their own generation; main
+                // -frame requests without a tag (redirect re-issues) are attributed to
+                // the content generation of the currently committed document.
+                if (!request.isForMainFrame || !request.url.toString().contains(RestService.PAGE_HTML_ENDPOINT)) {
                     return
                 }
-                onPageLoadError(HttpStatusException(errorResponse.statusCode, request.url.toString(), UriUtil.decodeURL(errorResponse.reasonPhrase)))
+                val requestGeneration = request.requestHeaders?.get(CommunicationBridge.LOAD_GENERATION_HEADER)?.toLongOrNull()
+                        ?: pageFragmentLoadState.lastContentGeneration
+                onPageLoadError(HttpStatusException(errorResponse.statusCode, request.url.toString(), UriUtil.decodeURL(errorResponse.reasonPhrase)), requestGeneration)
             }
         }
     }
@@ -795,7 +816,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
             } else {
                 articleInteractionEvent?.logLoaded()
             }
-            callback()?.onPageLoadComplete()
+            callback()?.onPageLoadComplete(bridge.currentMessageGeneration)
 
             JsonUtil.decodeFromElement<PageMetadata>(payload)?.let { metadata ->
                 // Persist the list of topics for this article.
@@ -1219,7 +1240,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
         }
     }
 
-    fun onPageLoadError(caught: Throwable) {
+    fun onPageLoadError(caught: Throwable, loadGeneration: Long) {
         if (!isAdded) {
             return
         }
@@ -1242,7 +1263,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
             disableActionTabs(caught)
             binding.pageRefreshContainer.isEnabled = !ThrowableUtil.is404(caught)
             errorState = true
-            callback()?.onPageLoadError(it)
+            callback()?.onPageLoadError(it, loadGeneration)
         }
     }
 
@@ -1252,6 +1273,14 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
 
     fun updateMessageCardHeight() {
         messageCardHeight = leadImagesHandler.getDonationReminderCardViewHeight()
+    }
+
+    fun ensureBottomBarDisplayed() {
+        // A cold-start deep link reaches here from PageActivity.onCreate, before
+        // this fragment's view exists; the bar is already showing in that case.
+        if (::bottomBarHideHandler.isInitialized) {
+            bottomBarHideHandler.ensureDisplayed()
+        }
     }
 
     fun refreshPage(stagedScrollY: Int = 0) {
@@ -1291,7 +1320,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
         // from cache immediately. The full load pipeline doesn't run again, so re-push the
         // metadata-driven JS (top margin and footer) alongside the pending message queue.
         suppressArticleLoadEvent = true
-        bridge.resetHtml(title)
+        bridge.resetHtml(title, pageFragmentLoadState.loadGeneration)
         bridge.onMetadataReady()
         bridge.execute(JavaScriptActionHandler.setTopMargin(leadImagesHandler.topMargin))
         bridge.execute(JavaScriptActionHandler.setFooter(model))
