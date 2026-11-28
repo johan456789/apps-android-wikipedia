@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.ActionMode
 import android.view.Gravity
 import android.view.KeyEvent
@@ -48,6 +49,8 @@ import org.wikipedia.analytics.eventplatform.DonorExperienceEvent
 import org.wikipedia.analytics.testkitchen.TestKitchenAdapter
 import org.wikipedia.auth.AccountUtil
 import org.wikipedia.commons.FilePageActivity
+import org.wikipedia.compose.components.ArticleSkeletonLoader
+import org.wikipedia.compose.theme.BaseTheme
 import org.wikipedia.concurrency.FlowEventBus
 import org.wikipedia.databinding.ActivityPageBinding
 import org.wikipedia.dataclient.Service
@@ -121,6 +124,8 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
     private lateinit var app: WikipediaApp
     private var hasTransitionAnimation = false
     private var wasTransitionShown = false
+    private var pageSkeletonHideJob: Job? = null
+    private var pageSkeletonShownAt = 0L
     private val currentActionModes = mutableSetOf<ActionMode>()
     private val isCabOpen get() = currentActionModes.isNotEmpty()
     private var exclusiveTooltipRunnable: Runnable? = null
@@ -293,6 +298,13 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
             WindowInsetsCompat.CONSUMED
         }
 
+        // Skeleton overlay setup, shown while a deep-linked article loads.
+        binding.pageSkeletonOverlay.setContent {
+            BaseTheme {
+                ArticleSkeletonLoader()
+            }
+        }
+
         // WikiArticleCard setup
         hasTransitionAnimation = intent.getBooleanExtra(Constants.INTENT_EXTRA_HAS_TRANSITION_ANIM, false)
         binding.wikiArticleCardView.visibility = if (hasTransitionAnimation) View.VISIBLE else View.GONE
@@ -447,6 +459,7 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
     }
 
     override fun onPageLoadComplete() {
+        dismissPageSkeleton()
         removeTransitionAnimState()
         maybeShowThemeTooltip()
         updateSearchHint()
@@ -543,6 +556,7 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
 
     override fun onPageLoadError(title: PageTitle) {
         supportActionBar?.title = title.displayText
+        dismissPageSkeleton()
         removeTransitionAnimState()
         cancelSemanticSearchFeedback()
     }
@@ -723,7 +737,7 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
                 finish()
                 return
             }
-            loadPage(title, historyEntry, TabPosition.NEW_TAB_FOREGROUND)
+            loadPage(title, historyEntry, TabPosition.NEW_TAB_FOREGROUND, showSkeleton = true)
         } else if ((ACTION_LOAD_IN_NEW_TAB == intent.action || ACTION_LOAD_IN_CURRENT_TAB == intent.action ||
                     ACTION_LOAD_IN_CURRENT_TAB_SQUASH == intent.action) && intent.hasExtra(EXTRA_HISTORYENTRY)) {
             val title = intent.parcelableExtra<PageTitle>(Constants.ARG_TITLE)
@@ -770,7 +784,7 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
      * foreground tab.
      * @param highlightText Text to highlight and scroll to once the page loads, only for the current tab.
      */
-    private fun loadPage(pageTitle: PageTitle?, entry: HistoryEntry?, position: TabPosition, highlightText: String? = null) {
+    private fun loadPage(pageTitle: PageTitle?, entry: HistoryEntry?, position: TabPosition, highlightText: String? = null, showSkeleton: Boolean = false) {
         if (isDestroyed || pageTitle == null || entry == null) {
             return
         }
@@ -781,6 +795,10 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
         }
         if (loadNonArticlePageIfNeeded(pageTitle)) {
             return
+        }
+
+        if (showSkeleton) {
+            showPageSkeleton()
         }
 
         // Accessibility
@@ -803,8 +821,41 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
             }
             // Reusing an already-loaded page does not trigger onPageLoadComplete().
             if (pageFragment.page != null && !pageFragment.isLoading) {
+                if (showSkeleton) {
+                    dismissPageSkeleton()
+                }
                 scheduleSemanticSearchFeedback()
             }
+        }
+    }
+
+    private fun showPageSkeleton() {
+        pageSkeletonHideJob?.cancel()
+        pageSkeletonHideJob = null
+        // The overlay only covers the content area, so make sure the toolbar is
+        // showing, even if the previous article was scrolled with it hidden.
+        toolbarHideHandler.ensureDisplayed()
+        pageSkeletonShownAt = SystemClock.elapsedRealtime()
+        binding.pageSkeletonOverlay.isVisible = true
+    }
+
+    private fun dismissPageSkeleton() {
+        if (!binding.pageSkeletonOverlay.isVisible) {
+            return
+        }
+        val remainingMs = PAGE_SKELETON_MIN_SHOW_MS - (SystemClock.elapsedRealtime() - pageSkeletonShownAt)
+        if (remainingMs > 0) {
+            pageSkeletonHideJob?.cancel()
+            pageSkeletonHideJob = lifecycleScope.launch {
+                delay(remainingMs)
+                if (!isDestroyed) {
+                    binding.pageSkeletonOverlay.isVisible = false
+                }
+            }
+        } else {
+            pageSkeletonHideJob?.cancel()
+            pageSkeletonHideJob = null
+            binding.pageSkeletonOverlay.isVisible = false
         }
     }
 
@@ -993,6 +1044,7 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
     companion object {
         private const val LANGUAGE_CODE_BUNDLE_KEY = "language"
         private const val EXCEPTION_MESSAGE_WEBVIEW = "webview"
+        private const val PAGE_SKELETON_MIN_SHOW_MS = 300L
         const val ACTION_LOAD_IN_NEW_TAB = "org.wikipedia.load_in_new_tab"
         const val ACTION_LOAD_IN_CURRENT_TAB = "org.wikipedia.load_in_current_tab"
         const val ACTION_LOAD_IN_CURRENT_TAB_SQUASH = "org.wikipedia.load_in_current_tab_squash"
