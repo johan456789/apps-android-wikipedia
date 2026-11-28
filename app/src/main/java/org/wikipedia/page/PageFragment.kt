@@ -128,7 +128,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
 
     interface Callback {
         fun onPageDismissBottomSheet()
-        fun onPageLoadComplete()
+        fun onPageLoadComplete(loadGeneration: Long)
         fun onPageLoadPage(title: PageTitle, entry: HistoryEntry)
         fun onPageInitWebView(v: ObservableWebView)
         fun onPageShowLinkPreview(entry: HistoryEntry)
@@ -137,7 +137,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
         fun onPageStartSupportActionMode(callback: ActionMode.Callback)
         fun onPageHideSoftKeyboard()
         fun onPageWatchlistExpirySelect(expiry: WatchlistExpiry)
-        fun onPageLoadError(title: PageTitle)
+        fun onPageLoadError(title: PageTitle, loadGeneration: Long)
         fun onPageLoadErrorBackPressed()
         fun onPageSetToolbarElevationEnabled(enabled: Boolean)
         fun onPageCloseActionMode()
@@ -206,6 +206,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
     val title get() = model.title
     val page get() = model.page
     val isLoading get() = bridge.isLoading
+    val currentLoadGeneration: Long get() = pageFragmentLoadState.loadGeneration
     val leadImageEditLang get() = leadImagesHandler.callToActionEditLang
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
@@ -450,7 +451,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
                                 }
                             }
                         }
-                        callback()?.onPageLoadComplete()
+                        callback()?.onPageLoadComplete(pageFragmentLoadState.lastContentGeneration)
                     }
                 }
             }
@@ -461,7 +462,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
                     // don't worry about any errors and let the WebView deal with it.
                     return
                 }
-                onPageLoadError(HttpStatusException(errorResponse.statusCode, request.url.toString(), UriUtil.decodeURL(errorResponse.reasonPhrase)))
+                onPageLoadError(HttpStatusException(errorResponse.statusCode, request.url.toString(), UriUtil.decodeURL(errorResponse.reasonPhrase)), pageFragmentLoadState.loadGeneration)
             }
         }
     }
@@ -795,7 +796,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
             } else {
                 articleInteractionEvent?.logLoaded()
             }
-            callback()?.onPageLoadComplete()
+            callback()?.onPageLoadComplete(pageFragmentLoadState.lastContentGeneration)
 
             JsonUtil.decodeFromElement<PageMetadata>(payload)?.let { metadata ->
                 // Persist the list of topics for this article.
@@ -1219,7 +1220,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
         }
     }
 
-    fun onPageLoadError(caught: Throwable) {
+    fun onPageLoadError(caught: Throwable, loadGeneration: Long) {
         if (!isAdded) {
             return
         }
@@ -1242,7 +1243,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
             disableActionTabs(caught)
             binding.pageRefreshContainer.isEnabled = !ThrowableUtil.is404(caught)
             errorState = true
-            callback()?.onPageLoadError(it)
+            callback()?.onPageLoadError(it, loadGeneration)
         }
     }
 

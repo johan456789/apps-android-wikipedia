@@ -50,6 +50,14 @@ class PageFragmentLoadState(private var model: PageViewModel,
                             private var currentTab: Tab) {
     private var pageLoadJob: Job? = null
 
+    // Monotonic id of the load currently in flight, and of the content last
+    // pushed into the WebView; lets load callbacks be attributed to the load
+    // that produced them.
+    var loadGeneration = 0L
+        private set
+    var lastContentGeneration = 0L
+        private set
+
     private val htmlServedTimeoutMs = 20_000L
 
     fun load(pushBackStack: Boolean) {
@@ -119,12 +127,12 @@ class PageFragmentLoadState(private var model: PageViewModel,
         bridge.execute(JavaScriptActionHandler.setTopMargin(leadImagesHandler.topMargin))
     }
 
-    private fun commonSectionFetchOnCatch(caught: Throwable) {
+    private fun commonSectionFetchOnCatch(caught: Throwable, generation: Long) {
         if (!fragment.isAdded) {
             return
         }
         fragment.requireActivity().invalidateOptionsMenu()
-        fragment.onPageLoadError(caught)
+        fragment.onPageLoadError(caught, generation)
     }
 
     private fun pageLoad() {
@@ -133,9 +141,10 @@ class PageFragmentLoadState(private var model: PageViewModel,
                 it.cancel()
             }
         }
+        val generation = ++loadGeneration
         pageLoadJob = fragment.lifecycleScope.launch(CoroutineExceptionHandler { _, throwable ->
             L.e("Page details network error: ", throwable)
-            commonSectionFetchOnCatch(throwable)
+            commonSectionFetchOnCatch(throwable, generation)
         }) {
             if (model.title == null) {
                 return@launch
@@ -152,11 +161,13 @@ class PageFragmentLoadState(private var model: PageViewModel,
             val delayLoadHtml = title.prefixedText.contains(":")
             if (!delayLoadHtml) {
                 bridge.resetHtml(title)
+                lastContentGeneration = generation
             }
             if (title.namespace() === Namespace.SPECIAL) {
                 // Short-circuit the entire process of fetching the Summary, since Special: pages
                 // are not supported in RestBase.
                 bridge.resetHtml(title)
+                lastContentGeneration = generation
                 leadImagesHandler.loadLeadImage()
                 fragment.requireActivity().invalidateOptionsMenu()
                 fragment.onPageMetadataLoaded()
@@ -223,6 +234,7 @@ class PageFragmentLoadState(private var model: PageViewModel,
 
             if (delayLoadHtml) {
                 bridge.resetHtml(title)
+                lastContentGeneration = generation
             }
             fragment.onPageMetadataLoaded(redirectedFrom = redirectedFrom, editCount = editCount)
 

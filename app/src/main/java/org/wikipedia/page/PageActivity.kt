@@ -126,6 +126,7 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
     private var wasTransitionShown = false
     private var pageSkeletonHideJob: Job? = null
     private var pageSkeletonShownAt = 0L
+    private var pageSkeletonLoadGeneration = -1L
     private val currentActionModes = mutableSetOf<ActionMode>()
     private val isCabOpen get() = currentActionModes.isNotEmpty()
     private var exclusiveTooltipRunnable: Runnable? = null
@@ -458,13 +459,10 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
         }
     }
 
-    override fun onPageLoadComplete() {
-        // Load callbacks are not attributed to the load that produced them.
-        // Ignore ones from superseded loads (e.g. a deep link that arrived
-        // while a previous fetch was still in flight): letting them through
-        // would dismiss the skeleton of the load that's currently fetching
-        // and expose the previous article.
-        if (!pageFragment.isLoading) {
+    override fun onPageLoadComplete(loadGeneration: Long) {
+        // Only the load the skeleton was shown for may dismiss it; callbacks
+        // from superseded loads carry a different generation.
+        if (loadGeneration == pageSkeletonLoadGeneration) {
             dismissPageSkeleton()
         }
         removeTransitionAnimState()
@@ -561,11 +559,10 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
         pageFragment.updateWatchlistExpiry(expiry)
     }
 
-    override fun onPageLoadError(title: PageTitle) {
+    override fun onPageLoadError(title: PageTitle, loadGeneration: Long) {
         supportActionBar?.title = title.displayText
-        if (!pageFragment.isLoading) {
-            // See onPageLoadComplete: stale errors from superseded loads must
-            // not dismiss the current load's skeleton.
+        // See onPageLoadComplete: only the skeleton's own load may dismiss it.
+        if (loadGeneration == pageSkeletonLoadGeneration) {
             dismissPageSkeleton()
         }
         removeTransitionAnimState()
@@ -835,6 +832,11 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
                 TabPosition.NEW_TAB_BACKGROUND -> pageFragment.openInNewBackgroundTab(pageTitle, entry)
                 TabPosition.NEW_TAB_FOREGROUND -> pageFragment.openInNewForegroundTab(pageTitle, entry)
                 else -> pageFragment.openFromExistingTab(pageTitle, entry)
+            }
+            if (showSkeleton) {
+                // The load issued above now owns the skeleton: completion and
+                // error callbacks must carry its generation to dismiss it.
+                pageSkeletonLoadGeneration = pageFragment.currentLoadGeneration
             }
             // Reusing an already-loaded page does not trigger onPageLoadComplete().
             if (pageFragment.page != null && !pageFragment.isLoading) {
