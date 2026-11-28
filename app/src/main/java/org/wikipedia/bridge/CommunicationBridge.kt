@@ -36,6 +36,24 @@ class CommunicationBridge constructor(private val communicationBridgeListener: C
     private val pendingJSMessages = ArrayList<String>()
     private val pendingEvals = HashMap<String, ValueCallback<String>>()
 
+    // Set by the page so that each JS event can be tagged with the load
+    // generation of the document that emitted it. Snapshotted when the event
+    // is received (on the JS thread) rather than when it is delivered, since
+    // delivery is deferred to the main thread and a superseded document's
+    // events may be delivered after a newer load has already been tagged.
+    var eventGenerationSupplier: (() -> Long)? = null
+
+    // Generation of the message currently being dispatched to listeners;
+    // only valid during synchronous listener invocation.
+    var currentMessageGeneration = -1L
+        private set
+
+    // URL of the mobile-html document the WebView was last pointed at, used
+    // to tell whether a WebView HTTP error belongs to the current load or to
+    // a superseded one.
+    var lastHtmlUrl: String? = null
+        private set
+
     fun interface JSEventListener {
         fun onMessage(messageType: String, messagePayload: JsonObject?)
     }
@@ -78,12 +96,13 @@ class CommunicationBridge constructor(private val communicationBridgeListener: C
         isMetadataReady = false
         pendingJSMessages.clear()
         pendingEvals.clear()
-        if (communicationBridgeListener.model.shouldLoadAsMobileWeb) {
-            communicationBridgeListener.webView.loadUrl(pageTitle.uri)
+        lastHtmlUrl = if (communicationBridgeListener.model.shouldLoadAsMobileWeb) {
+            pageTitle.uri.toString()
         } else {
-            communicationBridgeListener.webView.loadUrl(ServiceFactory.getRestBasePath(pageTitle.wikiSite) +
-                    RestService.PAGE_HTML_ENDPOINT + UriUtil.encodeURL(pageTitle.prefixedText))
+            ServiceFactory.getRestBasePath(pageTitle.wikiSite) +
+                    RestService.PAGE_HTML_ENDPOINT + UriUtil.encodeURL(pageTitle.prefixedText)
         }
+        communicationBridgeListener.webView.loadUrl(lastHtmlUrl!!)
     }
 
     fun cleanup() {
@@ -131,11 +150,13 @@ class CommunicationBridge constructor(private val communicationBridgeListener: C
     }
 
     private var incomingMessageHandler: Handler? = Handler(Looper.getMainLooper(), Handler.Callback { msg ->
-        val message = msg.obj as BridgeMessage
+        val queued = msg.obj as QueuedBridgeMessage
+        val message = queued.message
         if (!eventListeners.containsKey(message.action)) {
             L.e("No such message type registered: " + message.action)
             return@Callback false
         }
+        currentMessageGeneration = queued.generation
         try {
             val listeners: List<JSEventListener> = eventListeners[message.action]!!
             for (listener in listeners) {
@@ -168,7 +189,8 @@ class CommunicationBridge constructor(private val communicationBridgeListener: C
             if (incomingMessageHandler != null) {
                 val bridgeMessage: BridgeMessage? = JsonUtil.decodeFromString(message.orEmpty())
                 if (bridgeMessage != null) {
-                    val msg = Message.obtain(incomingMessageHandler, MESSAGE_HANDLE_MESSAGE_FROM_JS, bridgeMessage)
+                    val queued = QueuedBridgeMessage(bridgeMessage, eventGenerationSupplier?.invoke() ?: -1L)
+                    val msg = Message.obtain(incomingMessageHandler, MESSAGE_HANDLE_MESSAGE_FROM_JS, queued)
                     incomingMessageHandler!!.sendMessage(msg)
                 } else {
                     L.w("Received malformed message: $message")
@@ -189,6 +211,8 @@ class CommunicationBridge constructor(private val communicationBridgeListener: C
         val action: String = ""
         val data: JsonObject? = null
     }
+
+    private class QueuedBridgeMessage(val message: BridgeMessage, val generation: Long)
 
     companion object {
         private const val MESSAGE_HANDLE_MESSAGE_FROM_JS = 1

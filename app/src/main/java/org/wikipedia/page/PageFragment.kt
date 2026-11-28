@@ -268,6 +268,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
         leadImagesHandler = LeadImagesHandler(this, webView, binding.pageHeaderView, callback())
         shareHandler = ShareHandler(this, bridge)
         pageFragmentLoadState = PageFragmentLoadState(model, this, webView, bridge, leadImagesHandler, currentTab)
+        bridge.eventGenerationSupplier = { pageFragmentLoadState.lastContentGeneration }
 
         if (callback() != null) {
             LongPressHandler(webView, HistoryEntry.SOURCE_INTERNAL_LINK, PageContainerLongPressHandler(this))
@@ -462,7 +463,12 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
                     // don't worry about any errors and let the WebView deal with it.
                     return
                 }
-                onPageLoadError(HttpStatusException(errorResponse.statusCode, request.url.toString(), UriUtil.decodeURL(errorResponse.reasonPhrase)), pageFragmentLoadState.loadGeneration)
+                if (request.url.toString() != bridge.lastHtmlUrl) {
+                    // The failure belongs to a superseded load's request; ignore it rather
+                    // than surfacing an error for a page that is no longer being loaded.
+                    return
+                }
+                onPageLoadError(HttpStatusException(errorResponse.statusCode, request.url.toString(), UriUtil.decodeURL(errorResponse.reasonPhrase)), pageFragmentLoadState.lastContentGeneration)
             }
         }
     }
@@ -796,7 +802,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
             } else {
                 articleInteractionEvent?.logLoaded()
             }
-            callback()?.onPageLoadComplete(pageFragmentLoadState.lastContentGeneration)
+            callback()?.onPageLoadComplete(bridge.currentMessageGeneration)
 
             JsonUtil.decodeFromElement<PageMetadata>(payload)?.let { metadata ->
                 // Persist the list of topics for this article.

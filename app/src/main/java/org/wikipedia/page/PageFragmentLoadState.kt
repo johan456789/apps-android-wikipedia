@@ -55,6 +55,7 @@ class PageFragmentLoadState(private var model: PageViewModel,
     // that produced them.
     var loadGeneration = 0L
         private set
+    @Volatile
     var lastContentGeneration = 0L
         private set
 
