@@ -459,7 +459,14 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
     }
 
     override fun onPageLoadComplete() {
-        dismissPageSkeleton()
+        // Load callbacks are not attributed to the load that produced them.
+        // Ignore ones from superseded loads (e.g. a deep link that arrived
+        // while a previous fetch was still in flight): letting them through
+        // would dismiss the skeleton of the load that's currently fetching
+        // and expose the previous article.
+        if (!pageFragment.isLoading) {
+            dismissPageSkeleton()
+        }
         removeTransitionAnimState()
         maybeShowThemeTooltip()
         updateSearchHint()
@@ -556,7 +563,11 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
 
     override fun onPageLoadError(title: PageTitle) {
         supportActionBar?.title = title.displayText
-        dismissPageSkeleton()
+        if (!pageFragment.isLoading) {
+            // See onPageLoadComplete: stale errors from superseded loads must
+            // not dismiss the current load's skeleton.
+            dismissPageSkeleton()
+        }
         removeTransitionAnimState()
         cancelSemanticSearchFeedback()
     }
@@ -812,6 +823,12 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
             // Close the link preview, if one is open.
             hideLinkPreview()
             onPageCloseActionMode()
+            if (showSkeleton) {
+                // The fragment load actually starts here; re-assert the
+                // skeleton in case an event from the superseded load
+                // dismissed it between the intent and this posted block.
+                showPageSkeleton()
+            }
             when (position) {
                 TabPosition.CURRENT_TAB -> pageFragment.loadPage(pageTitle, entry, pushBackStack = true, squashBackstack = false, highlightText = highlightText)
                 TabPosition.CURRENT_TAB_SQUASH -> pageFragment.loadPage(pageTitle, entry, pushBackStack = true, squashBackstack = true, highlightText = highlightText)
@@ -837,6 +854,15 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
         toolbarHideHandler.ensureDisplayed()
         pageSkeletonShownAt = SystemClock.elapsedRealtime()
         binding.pageSkeletonOverlay.isVisible = true
+        // Completion and error callbacks are not attributed to the load that
+        // produced them, so if the matching event never arrives (or is ignored
+        // as stale by the isLoading gate in dismissPageSkeleton's callers),
+        // stop showing the skeleton after a generous deadline instead of
+        // hiding the article behind it indefinitely.
+        pageSkeletonHideJob = lifecycleScope.launch {
+            delay(PAGE_SKELETON_MAX_SHOW_MS)
+            binding.pageSkeletonOverlay.isVisible = false
+        }
     }
 
     private fun dismissPageSkeleton() {
@@ -1045,6 +1071,7 @@ class PageActivity : BaseActivity(), PageFragment.Callback, LinkPreviewDialog.Lo
         private const val LANGUAGE_CODE_BUNDLE_KEY = "language"
         private const val EXCEPTION_MESSAGE_WEBVIEW = "webview"
         private const val PAGE_SKELETON_MIN_SHOW_MS = 300L
+        private const val PAGE_SKELETON_MAX_SHOW_MS = 30_000L
         const val ACTION_LOAD_IN_NEW_TAB = "org.wikipedia.load_in_new_tab"
         const val ACTION_LOAD_IN_CURRENT_TAB = "org.wikipedia.load_in_current_tab"
         const val ACTION_LOAD_IN_CURRENT_TAB_SQUASH = "org.wikipedia.load_in_current_tab_squash"
