@@ -3,9 +3,12 @@ package org.wikipedia.language
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import org.wikipedia.dataclient.WikiSite
 import org.wikipedia.page.PageTitle
 
+@RunWith(RobolectricTestRunner::class)
 class LangLinksPrefetcherTest {
     @Test
     fun testRoundTrip() {
