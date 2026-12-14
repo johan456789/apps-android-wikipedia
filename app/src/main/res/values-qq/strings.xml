@@ -2663,4 +2663,6 @@
   <string name="notifications_experiment_weekly_most_read_channel_description">Channel description for the most read articles notification</string>
   <string name="notifications_experiment_weekly_most_read_notification_title">Title of notification that says which article is trending this week.</string>
   <string name="notifications_experiment_weekly_most_read_notification_description">Body of notification that says which article is trending this week. %s is the title of the article.</string>
+  <string name="page_updated_snackbar">Snackbar message displayed when the article being read was updated since it was opened.</string>
+  <string name="page_updated_snackbar_action">Label for the action button on the snackbar message displayed when the article being read was updated since it was opened, which refreshes the article.</string>
 </resources>
