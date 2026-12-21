@@ -822,6 +822,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
                 return@addListener
             }
             bridge.onPcsReady()
+            bridge.execute(JavaScriptActionHandler.enableMediaCaptions())
             L.d("PageLoadTiming: final_setup reached " + (SystemClock.elapsedRealtime() - model.loadStartElapsedRealtime) + "ms after loadPage")
             if (suppressArticleLoadEvent) {
                 suppressArticleLoadEvent = false
@@ -1038,9 +1039,9 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
         }
     }
 
-    fun openInNewForegroundTab(title: PageTitle, entry: HistoryEntry) {
+    fun openInNewForegroundTab(title: PageTitle, entry: HistoryEntry, highlightText: String? = null) {
         openInNewTab(title, entry, foregroundTabPosition)
-        pageFragmentLoadState.loadFromBackStack()
+        pageFragmentLoadState.loadFromBackStack(highlightText)
     }
 
     fun openFromExistingTab(title: PageTitle, entry: HistoryEntry) {
