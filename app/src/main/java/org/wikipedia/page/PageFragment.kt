@@ -427,11 +427,17 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
                 // keep their own generation, or they would be misattributed to
                 // this load.
                 if (url == bridge.lastHtmlUrl) {
+                    pageFragmentLoadState.lastContentGeneration = pageFragmentLoadState.pendingGeneration
+                }
+            }
+
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                super.onPageCommitVisible(view, url)
+                if (url == bridge.lastHtmlUrl) {
                     if (hideLeadImageOnNextDocument && model.page == null) {
                         leadImagesHandler.hide()
                     }
                     hideLeadImageOnNextDocument = false
-                    pageFragmentLoadState.lastContentGeneration = pageFragmentLoadState.pendingGeneration
                 }
             }
 
