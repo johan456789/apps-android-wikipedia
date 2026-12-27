@@ -175,6 +175,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
     private lateinit var bottomBarHideHandler: ViewHideHandler
     internal var articleInteractionEvent: ArticleInteractionEvent? = null
     private var pageRefreshed = false
+    private var hideLeadImageOnNextDocument = false
     private var errorState = false
     private var scrolledUpForThemeChange = false
     private var references: PageReferences? = null
@@ -426,6 +427,10 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
                 // keep their own generation, or they would be misattributed to
                 // this load.
                 if (url == bridge.lastHtmlUrl) {
+                    if (hideLeadImageOnNextDocument && model.page == null) {
+                        leadImagesHandler.hide()
+                    }
+                    hideLeadImageOnNextDocument = false
                     pageFragmentLoadState.lastContentGeneration = pageFragmentLoadState.pendingGeneration
                 }
             }
@@ -1082,6 +1087,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
     }
 
     fun loadPage(title: PageTitle, entry: HistoryEntry, pushBackStack: Boolean, stagedScrollY: Int, isRefresh: Boolean = false, highlightText: String? = null) {
+        hideLeadImageOnNextDocument = model.title != title
         // clear the title in case the previous page load had failed.
         clearActivityActionBarTitle()
 
