@@ -28,6 +28,7 @@ class PageSnapshotOverlay(private val window: Window, private val webView: WebVi
         val bounds = Rect(location[0], location[1], location[0] + webView.width, location[1] + webView.height)
         val bitmap = createBitmap(webView.width, webView.height)
         val currentRequestId = requestId
+        snapshotView.postDelayed(clearRunnable, MAX_SHOW_MS)
         PixelCopy.request(window, bounds, bitmap, { result ->
             if (result == PixelCopy.SUCCESS && currentRequestId == requestId) {
                 snapshotView.setImageBitmap(bitmap)
@@ -62,6 +63,7 @@ class PageSnapshotOverlay(private val window: Window, private val webView: WebVi
     }
 
     companion object {
+        private const val MAX_SHOW_MS = 5000L
         private const val MAX_SHOW_AFTER_PAGE_START_MS = 700L
     }
 }
