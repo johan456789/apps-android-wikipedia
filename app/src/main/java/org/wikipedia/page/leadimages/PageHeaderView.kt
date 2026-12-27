@@ -85,7 +85,7 @@ class PageHeaderView(context: Context, attrs: AttributeSet? = null) : LinearLayo
         updateScroll(webViewScrollY ?: return)
     }
 
-    private fun updateScroll(scrollY: Int = -translationY.toInt()) {
+    private fun updateScroll(scrollY: Int) {
         binding.viewPageHeaderImage.translationY = 0f
         translationY = -height.coerceAtMost(scrollY).toFloat()
     }
