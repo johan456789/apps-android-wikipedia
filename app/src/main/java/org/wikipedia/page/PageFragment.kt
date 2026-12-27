@@ -174,6 +174,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
     private lateinit var leadImagesHandler: LeadImagesHandler
     private lateinit var pageFragmentLoadState: PageFragmentLoadState
     private lateinit var bottomBarHideHandler: ViewHideHandler
+    private lateinit var pageSnapshotOverlay: PageSnapshotOverlay
     internal var articleInteractionEvent: ArticleInteractionEvent? = null
     private var pageRefreshed = false
     private var hideLeadImageOnNextDocument = false
@@ -264,10 +265,12 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
         webView.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 userTouchedSinceLoad = true
+                pageSnapshotOverlay.clear()
             }
             false
         }
 
+        pageSnapshotOverlay = PageSnapshotOverlay(requireActivity().window, webView, binding.pageSnapshotView)
         editHandler = EditHandler(this, bridge)
         sidePanelHandler = SidePanelHandler(this, bridge)
         leadImagesHandler = LeadImagesHandler(this, webView, binding.pageHeaderView, callback())
@@ -298,6 +301,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
         bridge.cleanup()
         sidePanelHandler.log()
         removeNextDocumentDrawListener()
+        pageSnapshotOverlay.clear()
         leadImagesHandler.dispose()
         webView.clearAllListeners()
         (webView.parent as ViewGroup).removeView(webView)
@@ -339,6 +343,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        pageSnapshotOverlay.clear()
         // if the screen orientation changes, then re-layout the lead image container,
         // but only if we've finished fetching the page.
         if (!bridge.isLoading && !errorState) {
@@ -431,6 +436,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
                 // this load.
                 if (url == bridge.lastHtmlUrl) {
                     pageFragmentLoadState.lastContentGeneration = pageFragmentLoadState.pendingGeneration
+                    pageSnapshotOverlay.clearAfterTimeout()
                     if (hideLeadImageOnNextDocument && model.page == null) {
                         hideLeadImageOnFirstDrawOfNextDocument()
                     }
@@ -1125,6 +1131,10 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
 
     fun loadPage(title: PageTitle, entry: HistoryEntry, pushBackStack: Boolean, stagedScrollY: Int, isRefresh: Boolean = false, highlightText: String? = null) {
         hideLeadImageOnNextDocument = model.title != title
+        pageSnapshotOverlay.clear()
+        if (stagedScrollY > 0 && model.title != null && model.title != title && !errorState) {
+            pageSnapshotOverlay.show()
+        }
         // clear the title in case the previous page load had failed.
         clearActivityActionBarTitle()
 
@@ -1307,6 +1317,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
                 pageRefreshed = false
             }
             hidePageContent()
+            pageSnapshotOverlay.clear()
             bridge.onMetadataReady()
             if (binding.pageError.visibility != View.VISIBLE) {
                 binding.pageError.setError(caught, it)
@@ -1492,6 +1503,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
             if (stagedScrollY > 0 && contentHeight * DimenUtil.densityScalar - webView.height > stagedScrollY) {
                 webView.scrollY = stagedScrollY
                 stagedScrollY = 0
+                pageSnapshotOverlay.clearAfterNextDraw()
             }
         }
     }
