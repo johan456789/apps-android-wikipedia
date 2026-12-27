@@ -82,7 +82,7 @@ class PageHeaderView(context: Context, attrs: AttributeSet? = null) : LinearLayo
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
-        updateScroll()
+        updateScroll(webViewScrollY ?: return)
     }
 
     private fun updateScroll(scrollY: Int = -translationY.toInt()) {
