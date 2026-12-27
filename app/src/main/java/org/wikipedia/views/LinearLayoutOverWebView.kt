@@ -10,6 +10,7 @@ import kotlin.math.abs
 
 open class LinearLayoutOverWebView(context: Context?, attrs: AttributeSet? = null) : LinearLayout(context, attrs) {
     private lateinit var webView: ObservableWebView
+    protected val webViewScrollY: Int? get() = if (::webView.isInitialized) webView.scrollY else null
     private var touchSlop = 0
     private var viewPressed = false
     private var amountScrolled = 0
