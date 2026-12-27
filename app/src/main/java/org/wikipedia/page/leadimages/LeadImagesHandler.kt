@@ -310,6 +310,8 @@ class LeadImagesHandler(private val parentFragment: PageFragment,
             pageHeaderView.loadImage(url)
             updateCallToAction()
         } else {
+            dispose()
+            pageHeaderView.callToActionText = null
             pageHeaderView.loadImage(null)
         }
         parentFragment.updateMessageCardHeight()

@@ -35,6 +35,7 @@ class PageHeaderView(context: Context, attrs: AttributeSet? = null) : LinearLayo
     }
 
     private val binding = ViewPageHeaderBinding.inflate(LayoutInflater.from(context), this)
+    private var leadImageUrl: String? = null
 
     val donationReminderCardViewHeight get() = if (binding.donationReminderCardView.isVisible) {
         measureDonationReminderCardExtraHeight()
@@ -133,8 +134,13 @@ class PageHeaderView(context: Context, attrs: AttributeSet? = null) : LinearLayo
     fun loadImage(url: String?) {
         maybeShowDonationReminderCard()
         if (url.isNullOrEmpty()) {
+            leadImageUrl = null
             hideImage()
         } else {
+            if (leadImageUrl != url) {
+                binding.viewPageHeaderImage.setImageDrawable(null)
+                leadImageUrl = url
+            }
             showImage()
             binding.viewPageHeaderImage.loadImage(url.toUri())
         }
