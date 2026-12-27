@@ -18,6 +18,7 @@ import android.view.MotionEvent
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -176,6 +177,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
     internal var articleInteractionEvent: ArticleInteractionEvent? = null
     private var pageRefreshed = false
     private var hideLeadImageOnNextDocument = false
+    private var nextDocumentDrawListener: ViewTreeObserver.OnPreDrawListener? = null
     private var errorState = false
     private var scrolledUpForThemeChange = false
     private var references: PageReferences? = null
@@ -295,6 +297,7 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
         // uninitialize the bridge, so that no further JS events can have any effect.
         bridge.cleanup()
         sidePanelHandler.log()
+        removeNextDocumentDrawListener()
         leadImagesHandler.dispose()
         webView.clearAllListeners()
         (webView.parent as ViewGroup).removeView(webView)
@@ -428,16 +431,16 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
                 // this load.
                 if (url == bridge.lastHtmlUrl) {
                     pageFragmentLoadState.lastContentGeneration = pageFragmentLoadState.pendingGeneration
+                    if (hideLeadImageOnNextDocument && model.page == null) {
+                        hideLeadImageOnFirstDrawOfNextDocument()
+                    }
                 }
             }
 
             override fun onPageCommitVisible(view: WebView, url: String) {
                 super.onPageCommitVisible(view, url)
                 if (url == bridge.lastHtmlUrl) {
-                    if (hideLeadImageOnNextDocument && model.page == null) {
-                        leadImagesHandler.hide()
-                    }
-                    hideLeadImageOnNextDocument = false
+                    hidePreviousLeadImage()
                 }
             }
 
@@ -1090,6 +1093,34 @@ class PageFragment : Fragment(), BackPressedHandler, CommunicationBridge.Communi
             }
         }
         loadPage(title, entry, pushBackStack, 0, isRefresh, highlightText)
+    }
+
+    // The WebView reports the new document's height and scroll position in the same frame that first
+    // draws it, while onPageCommitVisible can arrive a few frames later.
+    private fun hideLeadImageOnFirstDrawOfNextDocument() {
+        removeNextDocumentDrawListener()
+        val previousContentHeight = webView.contentHeight
+        val previousScrollY = webView.scrollY
+        nextDocumentDrawListener = ViewTreeObserver.OnPreDrawListener {
+            if (webView.contentHeight != previousContentHeight || (previousScrollY != 0 && webView.scrollY == 0)) {
+                hidePreviousLeadImage()
+            }
+            true
+        }
+        webView.viewTreeObserver.addOnPreDrawListener(nextDocumentDrawListener)
+    }
+
+    private fun hidePreviousLeadImage() {
+        removeNextDocumentDrawListener()
+        if (hideLeadImageOnNextDocument && model.page == null) {
+            leadImagesHandler.hide()
+        }
+        hideLeadImageOnNextDocument = false
+    }
+
+    private fun removeNextDocumentDrawListener() {
+        nextDocumentDrawListener?.let { webView.viewTreeObserver.removeOnPreDrawListener(it) }
+        nextDocumentDrawListener = null
     }
 
     fun loadPage(title: PageTitle, entry: HistoryEntry, pushBackStack: Boolean, stagedScrollY: Int, isRefresh: Boolean = false, highlightText: String? = null) {
