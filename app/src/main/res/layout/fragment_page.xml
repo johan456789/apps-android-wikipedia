@@ -22,6 +22,15 @@
             android:visibility="gone" />
 
         <ImageView
+            android:id="@+id/page_snapshot_view"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:importantForAccessibility="no"
+            android:scaleType="matrix"
+            android:visibility="gone" />
+
+        <ImageView
             android:id="@+id/page_image_transition_holder"
             android:layout_width="1dp"
             android:layout_height="1dp"
